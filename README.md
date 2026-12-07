@@ -1,3 +1,19 @@
+## This fork
+
+I transcribe lectures and meetings in batches on a desktop with two GPUs. `whisper-cli` uses GPU 0 unless told otherwise, so two runs started together both landed on the same card. This fork lets two jobs run at once on different GPUs, and fixes two failures I kept hitting. Upstream's README follows, with its path setup notes updated to match.
+
+`whisper-gpu` keeps one lock per GPU, and `transcribe.sh` takes one before it decodes. List your GPUs in `WHISPER_GPUS`, fastest first, numbered the way `whisper-cli --device` counts them (for example `export WHISPER_GPUS="0 1"`). The first job gets the first card, a second job takes the other, and a third waits for whichever frees up. The default, `0`, just queues jobs on one GPU. You can also wrap a hand-run command: `whisper-gpu whisper-cli ...`.
+
+<!-- screenshot: two terminals running transcribe.sh at the same time, one showing "whisper-gpu: decoding on GPU 0" and the other "whisper-gpu: decoding on GPU 1" -->
+
+`loop-guard.py` runs after each decode. When whisper gets stuck repeating one phrase through silence or an off-mic question, it re-decodes that stretch without carried context (`-mc 0`) and marks the splice with a NOTE line in the `.vtt`. `recover-truncated-m4a.py` (which needs the faad2 library) gets back the audio a phone recorder actually wrote before it was killed; ffmpeg decodes almost none of such a file. `transcribe.sh` points to it when a long recording comes back with almost no words.
+
+<!-- screenshot: transcribe.sh output where loop-guard reports a loop and the re-decoded range, next to the resulting .vtt open at its "NOTE loop guard" line -->
+
+`install.sh` also writes the clone's real path into the installed skill and the permission rule, and `transcribe.sh` reads `WHISPER_ROOT` from the environment, so neither the repository nor whisper.cpp has to live under `~/github.com`. That part is on its own branch, `fix/hard-coded-paths`, for upstream.
+
+---
+
 # transcript-critic
 
 A [Claude Code Skill](https://code.claude.com/docs/en/skills) that transcribes audio files or
