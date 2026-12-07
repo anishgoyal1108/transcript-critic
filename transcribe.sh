@@ -72,6 +72,10 @@ transcribe_audio() {
     sed -i.bak '/^$/d' "${BASENAME}.vtt"
     rm -f "${BASENAME}.vtt.bak"
 
+    # Re-decode any stretch where whisper got stuck repeating itself.
+    python3 "${SCRIPT_DIR}/loop-guard.py" "${BASENAME}.vtt" "${MP3}" --whisper "${PGM}" --model "${MODEL}" \
+        || echo "WARNING: loop-guard.py failed; the transcript is left as first decoded" >&2
+
     echo "✅ Done: ${BASENAME}.txt and ${BASENAME}.vtt"
 }
 
