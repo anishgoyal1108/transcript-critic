@@ -50,6 +50,7 @@ download_and_extract_audio() {
 
 transcribe_audio() {
     local MP3=$1
+    local SOURCE=${2:-$1}
     local BASENAME="${MP3%.mp3}"
 
     # Holds a GPU until this script exits.
@@ -75,6 +76,16 @@ transcribe_audio() {
     # Re-decode any stretch where whisper got stuck repeating itself.
     python3 "${SCRIPT_DIR}/loop-guard.py" "${BASENAME}.vtt" "${MP3}" --whisper "${PGM}" --model "${MODEL}" \
         || echo "WARNING: loop-guard.py failed; the transcript is left as first decoded" >&2
+
+    # Duration from the source: an unfinalized recording keeps claiming its full length.
+    local DUR WORDS
+    DUR=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "${SOURCE}" 2>/dev/null || true)
+    WORDS=$(wc -w < "${BASENAME}.txt")
+    if [[ -n "${DUR}" ]] && awk -v d="${DUR}" -v w="${WORDS}" 'BEGIN { exit !(d > 120 && w / (d / 60) < 60) }'; then
+        echo "WARNING: ${WORDS} words for $(awk -v d="${DUR}" 'BEGIN { printf "%.0f", d / 60 }') min of audio." >&2
+        echo "  That is a failed decode, not a quiet room. If ffmpeg reported AAC errors, the recording is" >&2
+        echo "  unfinalized: recover it with ${SCRIPT_DIR}/recover-truncated-m4a.py and transcribe the .recovered.wav" >&2
+    fi
 
     echo "✅ Done: ${BASENAME}.txt and ${BASENAME}.vtt"
 }
@@ -109,6 +120,7 @@ if [[ "$INPUT" == http://* || "$INPUT" == https://* ]]; then
     fi
 
     MP3="$NEW_MP3"
+    SOURCE="$MP3"
 
     if [[ ! -e "${MP3}" ]]; then
         echo "File not found: ${MP3}"
@@ -121,7 +133,8 @@ else
         exit 1
     fi
 
+    SOURCE="${INPUT}"
     MP3=$(convert_audio_to_mp3 "${INPUT}")
 fi
 
-transcribe_audio "$MP3"
+transcribe_audio "$MP3" "$SOURCE"
