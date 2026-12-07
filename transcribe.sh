@@ -4,6 +4,7 @@
 # or a URL (YouTube or other yt-dlp-supported sites). Local audio files are
 # converted to MP3 via ffmpeg; URLs are downloaded and extracted as MP3 via yt-dlp.
 # In both cases, whisper-cli produces .txt and .vtt transcription files.
+# whisper runs on a free GPU (see whisper-gpu), so two transcriptions can run at once.
 # Usage: ./transcribe.sh <audio-file-or-url>
 
 set -euo pipefail
@@ -13,6 +14,7 @@ set -euo pipefail
 WHISPER_ROOT="${WHISPER_ROOT:-${HOME}/github.com/ggerganov/whisper.cpp}"
 PGM="${WHISPER_ROOT}/build/bin/whisper-cli"
 MODEL="${WHISPER_ROOT}/models/ggml-medium.en.bin"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # --- FUNCTIONS ---
 convert_audio_to_mp3() {
@@ -49,6 +51,9 @@ download_and_extract_audio() {
 transcribe_audio() {
     local MP3=$1
     local BASENAME="${MP3%.mp3}"
+
+    # Holds a GPU until this script exits.
+    source "${SCRIPT_DIR}/whisper-gpu"
 
     echo
     echo "================================================="

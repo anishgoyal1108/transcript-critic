@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# whisper-gpu: give whisper-cli a GPU of its own.
+#
+#   whisper-gpu <command> [args...]   run a command (e.g. a hand-run whisper-cli) on a free GPU
+#   source whisper-gpu                from a bash script, right before decoding: the script
+#                                     holds a GPU until it exits
+#
+# WHISPER_GPUS lists the GPUs to use, in the order to try them, numbered the way whisper-cli
+# numbers them for --device (it logs "found GPU device ... cnt: N" for each one it sees). Put
+# the faster card first: whichever decode starts first gets it. The default, "0", runs one
+# decode at a time and queues the rest.
+#
+# Each GPU has a lock file in $XDG_RUNTIME_DIR/whisper-gpu/, held with flock on fd 9, so two
+# decodes at once land on different GPUs and a third waits for whichever frees first. The
+# kernel drops a lock when its holder exits, crashed or not.
+#
+# The GPU held is exported as WHISPER_ARG_DEVICE, which whisper-cli reads as its default
+# --device, and as WHISPER_GPU; a nested call with WHISPER_GPU set keeps the GPU already held.
+
+whisper_gpu_take() {
+    [[ -n "${WHISPER_GPU:-}" ]] && return 0
+    local gpus="${WHISPER_GPUS:-0}" dir="${XDG_RUNTIME_DIR:-/tmp}/whisper-gpu" waited=0 gpu
+    for gpu in $gpus; do
+        [[ "$gpu" =~ ^[0-9]+$ ]] || { echo "whisper-gpu: WHISPER_GPUS must list GPU numbers, got '$gpu'" >&2; return 1; }
+    done
+    [[ -n "${gpus// /}" ]] || { echo "whisper-gpu: WHISPER_GPUS is empty" >&2; return 1; }
+    mkdir -p "$dir" || return 1
+    while :; do
+        for gpu in $gpus; do
+            exec 9>"$dir/gpu$gpu.lock"
+            if flock -n 9; then
+                export WHISPER_GPU="$gpu" WHISPER_ARG_DEVICE="$gpu"
+                echo "whisper-gpu: decoding on GPU $gpu" >&2
+                return 0
+            fi
+        done
+        exec 9>&-
+        if [[ "$waited" == 0 ]]; then
+            echo "whisper-gpu: every GPU is decoding; waiting for one to free up" >&2
+            waited=1
+        fi
+        sleep 5
+    done
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    [[ $# -ge 1 ]] || { sed -n '2,6p' "$0" >&2; exit 2; }
+    whisper_gpu_take || exit 1
+    exec "$@"
+else
+    whisper_gpu_take
+fi
